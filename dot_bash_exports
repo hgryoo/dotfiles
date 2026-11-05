@@ -16,3 +16,10 @@ export VISUAL=nvim
 # ripgrep 기본 옵션 (dot_config/ripgrep/config). 심링크를 따라가게 하는 --follow 때문에
 # 필요하다 — /data/workspace 레이아웃이 심링크 기반이다.
 export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/config"
+
+# herdr pane 의 터미널은 VTE 가 아니다. 서버를 GNOME Terminal 에서 띄우면 VTE_VERSION 이
+# pane 까지 상속되고, Claude Code 는 이를 보고 OSC 52 를 생략한다 → SSH 로 붙은
+# 클라이언트(노트북 Alacritty 등)의 클립보드로 복사가 가지 않는다.
+if [ "${HERDR_ENV:-}" = 1 ]; then
+  unset VTE_VERSION
+fi
