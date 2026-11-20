@@ -22,6 +22,13 @@ y = 8
 [font]
 size = 12.0
 
+# Maple Mono NF has no Hangul; a fontconfig rule falls back to Jetendard, whose
+# Hangul is exactly two cells wide. scripts/install.sh (install_terminal_fonts)
+# installs both fonts and the rule.
+[font.normal]
+family = "Maple Mono NF"
+style = "Medium"
+
 [scrolling]
 history = 10000
 

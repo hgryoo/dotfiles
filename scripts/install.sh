@@ -1152,6 +1152,85 @@ XML
 }
 
 # ---------------------------------------------------------------------------
+# Terminal font — Maple Mono NF for Latin, Jetendard for Hangul, Medium
+#
+# Maple Mono NF (https://github.com/subframe7536/maple-font) has no Hangul.
+# Jetendard (https://github.com/kuskhan/jetendard) is JetBrains Mono Nerd Font
+# Mono with Pretendard Hangul fitted into exactly two cells; both have a 0.6 em
+# advance and the same ascent and descent, so its Hangul lines up with Maple's
+# grid. gnome-terminal and Alacritty each take one family, so a fontconfig rule
+# puts Jetendard right after Maple Mono NF. Both fonts are OFL 1.1.
+# ---------------------------------------------------------------------------
+MAPLE_MONO_VERSION=7.9
+JETENDARD_VERSION=0.1.0
+
+# install_font_zip DIR VERSION URL MEMBERS — MEMBERS is an unzip pattern.
+install_font_zip() {
+  local dir=$1 version=$2 url=$3 members=$4 tmp
+  if [ "$(cat "$dir/VERSION" 2>/dev/null)" = "$version" ]; then
+    echo ">>> $(basename "$dir") $version already installed, skipping."
+    return
+  fi
+  echo ">>> Installing $(basename "$dir") $version..."
+  tmp=$(mktemp -d)
+  curl -fsSL -o "$tmp/font.zip" "$url"
+  unzip -q -j "$tmp/font.zip" "$members" -d "$tmp/fonts"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  install -m 0644 "$tmp"/fonts/*.ttf "$dir/"
+  echo "$version" > "$dir/VERSION"
+  rm -rf "$tmp"
+}
+
+install_terminal_fonts() {
+  local fonts="$HOME/.local/share/fonts"
+  install_font_zip "$fonts/maple-mono-nf" "$MAPLE_MONO_VERSION" \
+    "https://github.com/subframe7536/maple-font/releases/download/v$MAPLE_MONO_VERSION/MapleMono-NF.zip" \
+    '*.ttf'
+  # The Jetendard zip also carries __MACOSX/ resource forks; take only ttf/.
+  install_font_zip "$fonts/jetendard" "$JETENDARD_VERSION" \
+    "https://github.com/kuskhan/jetendard/releases/download/v$JETENDARD_VERSION/Jetendard-TTF.zip" \
+    'ttf/*.ttf'
+
+  # binding="strong" ranks Jetendard above fonts that only match lang=ko, which
+  # Jetendard does not claim (it has no Hanja). Hanja then goes to the KR
+  # variant of Noto CJK: the desktop locale is often en_US, so the lang=ko rule
+  # from install_korean does not reach the terminal.
+  mkdir -p "$HOME/.config/fontconfig/conf.d"
+  cat > "$HOME/.config/fontconfig/conf.d/61-maple-mono-jetendard.conf" <<'XML'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<!-- Written by dotfiles/scripts/install.sh (install_terminal_fonts).
+     Maple Mono NF has no Hangul; draw it with Jetendard, whose Hangul is
+     exactly two Maple cells wide, before any other fallback. Jetendard has no
+     Hanja; take it from the KR variant of Noto CJK, not the JP one. -->
+<fontconfig>
+  <match target="pattern">
+    <test name="family"><string>Maple Mono NF</string></test>
+    <edit name="family" mode="append" binding="strong"><string>Jetendard</string><string>Noto Sans Mono CJK KR</string></edit>
+  </match>
+</fontconfig>
+XML
+  fc-cache -f >/dev/null 2>&1 || true
+  echo ">>> Hangul in Maple Mono NF now: $(fc-match 'Maple Mono NF:medium:charset=ac00' family style 2>/dev/null)"
+
+  # Alacritty names the font in its managed config; gnome-terminal keeps it in
+  # dconf, which needs the desktop's session bus.
+  command -v gnome-terminal &>/dev/null || return 0
+  if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v gsettings &>/dev/null; then
+    local profile key
+    profile=$(gsettings get org.gnome.Terminal.ProfilesList default | tr -d "'")
+    key="org.gnome.Terminal.Legacy.Profile:/org/gnome/terminal/legacy/profiles:/:$profile/"
+    gsettings set "$key" use-system-font false
+    gsettings set "$key" font 'Maple Mono NF Medium 12'
+    echo ">>> gnome-terminal default profile font: Maple Mono NF Medium 12"
+  else
+    echo ">>> No desktop session here — set gnome-terminal's font to"
+    echo "    'Maple Mono NF Medium 12' in Preferences ▸ Profile ▸ Text."
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 print_summary() {
@@ -1184,6 +1263,8 @@ print_summary() {
   [ -x "$HOME/bin/bison" ] && echo "bison     : $("$HOME/bin/bison" --version | head -n1) (~/bin)" || echo "bison     : not in ~/bin"
   command -v ant        &>/dev/null && echo "ant       : $(ant -version 2>/dev/null | head -n1)"          || echo "ant       : not found"
   command -v fc-match   &>/dev/null && echo "korean    : $(fc-match -s :lang=ko 2>/dev/null | head -n1 | cut -d: -f2- | cut -c1-40)" || echo "korean    : fontconfig not found"
+  [ -f "$HOME/.local/share/fonts/maple-mono-nf/VERSION" ] && echo "maple mono: $(cat "$HOME/.local/share/fonts/maple-mono-nf/VERSION")" || echo "maple mono: not found"
+  [ -f "$HOME/.local/share/fonts/jetendard/VERSION" ] && echo "jetendard : $(cat "$HOME/.local/share/fonts/jetendard/VERSION")" || echo "jetendard : not found"
   command -v cubrid-jira-fetch &>/dev/null && echo "jira-fetch: installed"                                || echo "jira-fetch: not found"
   command -v claude &>/dev/null && echo "claude : $(claude --version | head -n1)" || echo "claude : not found"
   command -v herdr  &>/dev/null && echo "herdr  : $(herdr --version 2>/dev/null | head -n1)"       || echo "herdr  : not found"
@@ -1238,6 +1319,7 @@ main() {
   install_uv_tools
   install_bison_cubrid
   install_korean
+  install_terminal_fonts
   install_local_bin
   install_claude_settings
   install_karpathy_skills

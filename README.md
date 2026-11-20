@@ -349,6 +349,7 @@ for .cpp, google-java-format for .java), so nothing formats on save and
 | cubrid-jira-fetcher, copyparty, openai-whisper | `uv tool install` |
 | lazydiff | `cargo install` |
 | lazygit | GitHub release binary |
+| Terminal font: [Maple Mono NF](https://github.com/subframe7536/maple-font) Medium, Hangul from [Jetendard](https://github.com/kuskhan/jetendard) via a fontconfig fallback; sets the gnome-terminal default profile | GitHub release zip → `~/.local/share/fonts` |
 | [Claude Code](https://claude.ai) | curl installer |
 | [herdr](https://herdr.dev) (runtime for `cl` / `clc`) | curl installer + `herdr integration install claude` per account |
 | oh-my-claudecode (omc) | npm |
