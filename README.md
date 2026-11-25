@@ -343,7 +343,7 @@ for .cpp, google-java-format for .java), so nothing formats on save and
 | gh (GitHub CLI) | apt repo / dnf repo |
 | [snip](https://github.com/edouard-claude/snip) | curl installer + `snip init` |
 | nvm + Node (`NODE_VERSION`, default 24) | curl installer |
-| npm globals: codex, openclaw, sisyphus, marp-cli, mermaid-cli, slides-grab | npm |
+| npm globals: codex, gemini-cli, openclaw, sisyphus, marp-cli, mermaid-cli, slides-grab | npm |
 | bison 3.0.5 → `~/bin` (CUBRID; distro 3.8 does not build it) | source build |
 | markitdown | `uv tool install` |
 | cubrid-jira-fetcher, copyparty, openai-whisper | `uv tool install` |

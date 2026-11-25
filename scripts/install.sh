@@ -922,7 +922,7 @@ install_gh() {
 
 # ---------------------------------------------------------------------------
 # nvm + Node.js
-# The agent tooling (codex, openclaw, sisyphus) and the slide pipeline
+# The agent tooling (codex, gemini, openclaw, sisyphus) and the slide pipeline
 # (marp-cli, mermaid-cli, slides-grab) all run on a user-owned Node, not the
 # distro one. nvm keeps that Node out of /usr and lets the version move.
 # obsidian-cli and qmd are deliberately left to install_kb.sh.
@@ -932,6 +932,7 @@ NODE_VERSION="${NODE_VERSION:-24}"
 
 NPM_GLOBALS=(
   "@openai/codex"
+  "@google/gemini-cli"
   "oh-my-claude-sisyphus"
   "openclaw"
   "@marp-team/marp-cli"
@@ -1260,6 +1261,7 @@ print_summary() {
   command -v snip       &>/dev/null && echo "snip      : $(snip --version 2>/dev/null | head -n1)"        || echo "snip      : not found"
   command -v node       &>/dev/null && echo "node      : $(node --version)"                               || echo "node      : not found"
   command -v codex      &>/dev/null && echo "codex     : $(codex --version 2>/dev/null | head -n1)"       || echo "codex     : not found"
+  command -v gemini     &>/dev/null && echo "gemini    : $(gemini --version 2>/dev/null | head -n1)"      || echo "gemini    : not found"
   [ -x "$HOME/bin/bison" ] && echo "bison     : $("$HOME/bin/bison" --version | head -n1) (~/bin)" || echo "bison     : not in ~/bin"
   command -v ant        &>/dev/null && echo "ant       : $(ant -version 2>/dev/null | head -n1)"          || echo "ant       : not found"
   command -v fc-match   &>/dev/null && echo "korean    : $(fc-match -s :lang=ko 2>/dev/null | head -n1 | cut -d: -f2- | cut -c1-40)" || echo "korean    : fontconfig not found"
