@@ -362,6 +362,12 @@ install_claude_code() {
 # settings.json, so it has to be installed once per account. It is additive —
 # hooks already in settings.json are kept — and it runs after
 # install_claude_settings has seeded those directories.
+#
+# The herdr skill (how an agent drives panes, tabs and other agents) goes into
+# the same accounts as skills/herdr/SKILL.md. It is regenerated from
+# `herdr --skill` on every run, not copied from this repo, so it always matches
+# the installed binary. This runs after sync_claude_skills, so it writes each
+# account itself.
 # ---------------------------------------------------------------------------
 HERDR_CLAUDE_DIRS=(
   "$HOME/.claude"
@@ -388,6 +394,9 @@ install_herdr() {
     [ -d "$dir" ] || continue
     CLAUDE_CONFIG_DIR="$dir" herdr integration install claude \
       || echo "WARNING: herdr claude integration failed for $dir" >&2
+    mkdir -p "$dir/skills/herdr" \
+      && herdr --skill > "$dir/skills/herdr/SKILL.md" \
+      || echo "WARNING: herdr skill install failed for $dir" >&2
   done
 }
 

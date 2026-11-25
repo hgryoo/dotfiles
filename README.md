@@ -221,7 +221,9 @@ whether to open `nvim .` beside Claude (`vcl` / `vclc` / `vclt`).
 claude` once per account directory. That writes a `SessionStart` hook to
 `<account>/hooks/herdr-agent-state.sh` and registers it in that account's
 `settings.json` — additively, so hooks already there stay — which is what lets
-herdr restore Claude sessions across a restart.
+herdr restore Claude sessions across a restart. In the same pass it writes the
+`herdr` skill to `<account>/skills/herdr/SKILL.md` from `herdr --skill`. Rerun
+`install.sh` after `herdr update` to refresh the skill.
 
 `cl-tabs` / `clc-tabs` still work on whatever tmux sessions are left, but nothing
 in `dot_bash_aliases` starts a tmux session any more.
