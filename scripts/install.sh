@@ -323,6 +323,36 @@ sync_claude_skills() {
 }
 
 # ---------------------------------------------------------------------------
+# archify rules line → every Claude account's CLAUDE.md
+# The archify skill (hgryoo/scaffold) offers a one-page Explainer on complex
+# answers unless a `[archify explainer: <mode>]` line is in context. Pin it to
+# on-demand, so pages are made only when asked. An account is a directory
+# holding settings.json, as in sync_claude_skills.sh; a missing CLAUDE.md is
+# created. A line that already names a mode is left alone: changing the mode
+# later is the user's call, and the skill rewrites that one line.
+# ---------------------------------------------------------------------------
+ARCHIFY_RULE="[archify explainer: on-demand]"
+
+install_archify_rules() {
+  local acct dst
+  for acct in "$HOME"/.claude "$HOME"/.claude-* "$HOME"/.cubrid-*; do
+    [ -d "$acct" ] && [ -f "$acct/settings.json" ] || continue
+    dst="$acct/CLAUDE.md"
+    if grep -qF "[archify explainer:" "$dst" 2>/dev/null; then
+      echo ">>> archify rule already in $dst, skipping."
+      continue
+    fi
+    if [ -s "$dst" ]; then
+      # End an unterminated last line first, then leave one blank line.
+      [ -z "$(tail -c1 "$dst")" ] || echo "" >> "$dst"
+      echo "" >> "$dst"
+    fi
+    echo "$ARCHIFY_RULE" >> "$dst"
+    echo ">>> archify rule added to $dst."
+  done
+}
+
+# ---------------------------------------------------------------------------
 # Claude Code + oh-my-claudecode
 # ---------------------------------------------------------------------------
 install_claude_code() {
@@ -930,6 +960,49 @@ install_gh() {
 }
 
 # ---------------------------------------------------------------------------
+# Google Chrome
+# The archify skill (hgryoo/scaffold) ends every diagram with a real-browser
+# check, and finalize fails at that gate when no google-chrome or chromium is
+# on PATH. Chrome's own package also registers Google's repo, so apt / dnf
+# keep it current afterwards. Google ships Linux Chrome for x86_64 only.
+# ---------------------------------------------------------------------------
+chrome_bin() {
+  local bin
+  for bin in google-chrome google-chrome-stable chromium chromium-browser; do
+    command -v "$bin" &>/dev/null && { echo "$bin"; return 0; }
+  done
+  return 1
+}
+
+install_chrome() {
+  local bin
+  if bin="$(chrome_bin)"; then
+    echo ">>> $bin already installed ($("$bin" --version 2>/dev/null | head -n1)), skipping."
+    return
+  fi
+  if [ "$(uname -m)" != x86_64 ]; then
+    echo "WARNING: no Google Chrome build for $(uname -m); install chromium for archify." >&2
+    return
+  fi
+  echo ">>> Installing Google Chrome..."
+  case "$OS_ID" in
+    ubuntu)
+      local deb
+      deb="$(mktemp --suffix=.deb)"
+      chmod 644 "$deb"
+      { curl -fsSL -o "$deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
+          && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$deb"; } \
+        || echo "WARNING: Google Chrome install failed (continuing)." >&2
+      rm -f "$deb"
+      ;;
+    rocky)
+      sudo dnf install -y https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm \
+        || echo "WARNING: Google Chrome install failed (continuing)." >&2
+      ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
 # nvm + Node.js
 # The agent tooling (codex, gemini, openclaw, sisyphus) and the slide pipeline
 # (marp-cli, mermaid-cli, slides-grab) all run on a user-owned Node, not the
@@ -1265,6 +1338,7 @@ print_summary() {
   command -v lazygit    &>/dev/null && echo "lazygit   : $(lazygit --version | head -n1)"                 || echo "lazygit   : not found"
   command -v tmux       &>/dev/null && echo "tmux      : $(tmux -V)"                                        || echo "tmux      : not found"
   command -v alacritty  &>/dev/null && echo "alacritty : $(alacritty --version | head -n1)"                || echo "alacritty : not found"
+  chrome_bin            &>/dev/null && echo "chrome    : $("$(chrome_bin)" --version 2>/dev/null | head -n1)" || echo "chrome    : not found"
   command -v tailscale  &>/dev/null && echo "tailscale : $(tailscale --version | head -n1)"                || echo "tailscale : not found"
   command -v gh         &>/dev/null && echo "gh        : $(gh --version | head -n1)"                      || echo "gh        : not found"
   command -v snip       &>/dev/null && echo "snip      : $(snip --version 2>/dev/null | head -n1)"        || echo "snip      : not found"
@@ -1326,6 +1400,7 @@ main() {
   install_alacritty
   install_tailscale
   install_gh
+  install_chrome
   install_snip
   install_uv_tools
   install_bison_cubrid
@@ -1337,6 +1412,7 @@ main() {
   install_scaffold_skills
   install_presentation_workspace
   sync_claude_skills
+  install_archify_rules
   install_claude_code
   install_herdr
   install_teams_cli

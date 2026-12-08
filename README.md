@@ -343,6 +343,8 @@ for .cpp, google-java-format for .java), so nothing formats on save and
 | fzf | apt / dnf |
 | just | curl installer |
 | gh (GitHub CLI) | apt repo / dnf repo |
+| Google Chrome (real-browser gate of the scaffold `archify` skill; skipped when Chrome or Chromium is already on `PATH`) | Google `.deb` / `.rpm`, which registers Google's repo |
+| `[archify explainer: on-demand]` line in every Claude account's `CLAUDE.md` (archify makes pages only when asked) | appended once; a line already naming a mode is kept |
 | [snip](https://github.com/edouard-claude/snip) | curl installer + `snip init` |
 | nvm + Node (`NODE_VERSION`, default 24) | curl installer |
 | npm globals: codex, gemini-cli, openclaw, sisyphus, marp-cli, mermaid-cli, slides-grab | npm |
