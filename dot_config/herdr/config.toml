@@ -87,3 +87,12 @@ pane_outer_borders = false
 # 탭 이름은 herdr 기본값(1, 2, 3…)에 맡긴다 — .bash_aliases 에 적어둔 방침이고,
 # 폰에서 탭을 열 때마다 이름을 타이핑하지 않아도 된다.
 prompt_new_tab_name = false
+
+# agents 목록의 claude 줄. 기본값은 첫 줄이 워크스페이스 라벨이라, 같은 (계정, 디렉터리)
+# 워크스페이스의 세션이 모두 clc:… 로 똑같이 보인다 → 첫 줄을 Claude Code 가 첫 질문으로
+# 지어 터미널 제목에 쓰는 대화 주제로 바꾸고, 워크스페이스·탭 번호는 둘째 줄로 내린다.
+[ui.sidebar.agents.rows_by_agent]
+claude = [["state_icon", "terminal_title_stripped"], ["machine", "workspace", "tab"]]
+
+[ui.toast]
+delivery = "herdr"
