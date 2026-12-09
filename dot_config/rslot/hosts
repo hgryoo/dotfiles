@@ -3,5 +3,6 @@
 # the 10G of exp.slice four ways (4 threads, 2.5G each).
 local         4       -
 rslot-m1      3       rslot
+rslot-m2      3       rslot
 rslot-nb      1       rslot
 rslot-tp      1       /data/rslot

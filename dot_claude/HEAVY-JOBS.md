@@ -4,10 +4,11 @@ herdr runs every Claude session on this machine inside one cgroup. When system R
 
 ```sh
 lslot -n all -- <command> [args...]   # a performance measurement: all 4 slots
-lslot -- <command> [args...]          # a build, a functional or unit test, a short repro: 1 slot
+lslot -- <command> [args...]          # a build, or a test no remote host can run: 1 slot
 lslot status                          # who holds each slot, and the queue
 ```
 
+- A test that does not measure performance goes to a remote host first (Remote test hosts, below); lslot runs it only when no remote host can.
 - This machine has 4 slots (`~/.config/rslot/hosts`). A slot is a share by agreement, about 4 threads and 2.5G: nothing stops one lease from using more, and the 10G cap of `exp.slice` is shared by every lease. Waiters get slots in the order they started waiting, and the first waiter holds back everyone behind it, so a measurement waiting for all 4 slots gets them.
 - The command runs in its own scope under `exp.slice`, whose `MemoryMax` (in `~/.config/systemd/user/exp.slice`) caps all heavy jobs together, so the kernel kills inside the slice before system RAM reaches that line. `memcap` inside a lease runs in the lease's scope.
 - When the command ends, or lslot exits on a signal, lslot stops the scope: every server and process it left running is killed and the slots are released. Start and stop a server inside one command; a job that needs a server across tool calls runs as one script, in the background. The processes in the scope hold the slots, so a lease whose lslot was killed keeps them until its scope ends: `lslot status` marks it `holder gone`, and `systemctl --user stop <scope>` (the `scope=` it shows) frees it.
@@ -29,12 +30,13 @@ Build and test in the `optdebug` preset only (`build_cubrid.sh optdebug`): one a
 
 ## Remote test hosts
 
-Functional and performance tests run on this machine by default. Three remote hosts take load off it; the user or the load-balancing agent decides when a job moves there and tells the agent that owns it. A job that moves leases a slot through `rslot`, so the agents share each host:
+The local slots are for performance measurements and builds. A test that does not measure performance (cubrid-testkit, a TC or shell test, CTP, a repro that starts a server) runs on a remote host that can run it, through `rslot`; it runs here through `lslot` only when no remote host can run it (every candidate host unreachable, or its build would cost more than the wait here), and the report says why (user decision 2026-12-10). The user or the load-balancing agent can also move a job and tells the agent that owns it. Each remote host is leased through `rslot`, so the agents share it:
 
 | Host | Slots | Machine | Runs |
 |---|---|---|---|
 | `rslot-nb` | 1 | the user's notebook, Ubuntu 26.04 (glibc 2.43) | install trees built here |
 | `rslot-m1` | 3 | 192.168.4.111, Rocky Linux 8.10 (glibc 2.28), 80 cpus | Rocky 8 builds only: build in `cubridci/cubridci:build_rl8.10` (see `/data/workspace/topic/conn_pool/build_pr27344_rl8.sh`) |
+| `rslot-m2` | 3 | 192.168.4.112, a second container on `rslot-m1`'s machine: same OS, 80 cpus and disks | as on `rslot-m1` |
 | `rslot-tp` | 1 | hgryoo-ubuntu-thinkpad over tailscale, Ubuntu 24.04 (glibc 2.39), 8 cpus, 15G | trees built on the host, inside the lease (below) |
 
 ```sh
@@ -46,11 +48,11 @@ rslot run -H rslot-nb -- bash -c '
 ```
 
 - Start it with `run_in_background`; waiting for a slot can take long.
-- A performance measurement holds every slot of its host (`rslot run -H <host> -n all`), as on this machine: on `rslot-m1` that keeps our other leases off its disks while the measurement runs. With `-n` above 1, `$RSLOT_DIR` is the first slot's dir and `$RSLOT_DIRS` lists them all.
-- The remote host has only what you copy into `$RSLOT_DIR` and none of this shell's environment: copy every script and tool the test needs (cubrid-testkit included), and set `CUBRID`, `CUBRID_DATABASES`, `PATH` and `LD_LIBRARY_PATH` inside the ssh command. `rslot-m1` has no rsync, hence tar.
+- A performance measurement holds every slot of its host (`rslot run -H <host> -n all`), as on this machine: on `rslot-m1` or `rslot-m2` that keeps our other leases on that container off the disks, but not the leases on the other container, which shares the machine's cpus and disks. With `-n` above 1, `$RSLOT_DIR` is the first slot's dir and `$RSLOT_DIRS` lists them all.
+- The remote host has only what you copy into `$RSLOT_DIR` and none of this shell's environment: copy every script and tool the test needs (cubrid-testkit included), and set `CUBRID`, `CUBRID_DATABASES`, `PATH` and `LD_LIBRARY_PATH` inside the ssh command. `rslot-m1` and `rslot-m2` have no rsync, hence tar.
 - Keep the install tree and the test's working directory under `$RSLOT_DIR`. When the command ends, rslot kills every remote process whose executable or working directory is under a held slot's dir.
-- Other people share `rslot-m1`, and the user works on the notebook, so a remote host's load can change mid-run. For a performance measurement there, record the host load next to every result (rslot prints it at lease time; read `/proc/loadavg` during the run) and rerun when it moved.
-- Three leases share `rslot-m1`: give each run its own `cubrid_port_id` and broker ports, as you would here.
+- Other people share the machine of `rslot-m1` and `rslot-m2`, and the user works on the notebook, so a remote host's load can change mid-run. For a performance measurement there, record the host load next to every result (rslot prints it at lease time; read `/proc/loadavg` during the run) and rerun when it moved.
+- Three leases share `rslot-m1`, and three share `rslot-m2`: give each run its own `cubrid_port_id` and broker ports, as you would here. The two containers have separate network and IPC namespaces, so ports and shared memory do not collide between them.
 - Exit 75: the host is unreachable, or no slot came free within `-t`. Run the test here through `lslot` and say so in your report.
 - `rslot status` shows who holds each slot; `rslot --help` lists the options.
 
