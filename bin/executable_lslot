@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# lslot — rslot on this machine: lslot [-n N|all] [-t SECS] -- CMD [ARGS...]
+# is rslot run -H local ..., and lslot status is rslot status.
+# A performance measurement holds all 4 slots (-n all); a build or a functional
+# test holds 1. See rslot --help.
+case "${1:-}" in
+  status) exec rslot status ;;
+  -h|--help|"") sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+exec rslot run -H local "$@"

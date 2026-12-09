@@ -112,12 +112,16 @@ See `ops/README.md` for the table and the fresh-machine order.
 | `dot_config/Code/User/settings.json` | `~/.config/Code/User/settings.json` |
 | `dot_claude/settings.json` | `~/.claude/settings.json` |
 | `dot_claude/karpathy-skills.md` | `~/.claude/karpathy-skills.md` |
+| `dot_claude/HEAVY-JOBS.md` | copy of `~/.claude/HEAVY-JOBS.md`, the agents' rule for heavy jobs (lslot, rslot, memcap). chezmoi ignores `~/.claude`: copy it there by hand |
 | `dot_config/alacritty/alacritty.toml` | `~/.config/alacritty/alacritty.toml` |
 | `dot_config/lazygit/config.yml` | `~/.config/lazygit/config.yml` |
 | `dot_config/git/ignore` | `~/.config/git/ignore` |
 | `dot_config/gh/config.yml` | `~/.config/gh/config.yml` (no token — `gh auth login` writes `hosts.yml`) |
 | `dot_config/snip/config.toml` | `~/.config/snip/config.toml` |
 | `dot_tmux.conf.local` | `~/.tmux.conf.local` |
+| `dot_config/rslot/hosts` | `~/.config/rslot/hosts` (slot counts of `local` and the remote test hosts) |
+| `dot_config/systemd/user/exp.slice` | `~/.config/systemd/user/exp.slice` (memory cap of heavy jobs; `systemctl --user daemon-reload` after a change) |
+| `private_dot_local/bin/executable_memcap` | `~/.local/bin/memcap` |
 | `bin/` | `~/bin/` |
 
 ---
@@ -149,6 +153,8 @@ stripped on deploy, so `bin/executable_connect-vpn.sh` lands as
 | `connect-aws.sh` | cubvec EC2 SSH — host from `~/.secrets.env`, key file copied by hand |
 | `connect-perf.sh` | Perf server SSH — host/password from `~/.secrets.env` |
 | `connect-ts.sh` | ssh to a tailnet machine by name fragment; no argument lists them |
+| `rslot` | Lease slots of this machine (`-H local`) or a remote test host, so the agents share them: `-n all` for a performance measurement, 1 slot for a build or a test. Hosts and slot counts in `~/.config/rslot/hosts` |
+| `lslot` | `rslot run -H local`: runs a heavy job in its own scope under `exp.slice` and kills what it leaves behind |
 
 > The `connect-*` scripts carry **no** credentials. They read `~/.secrets.env`,
 > which is a symlink to the git-ignored `secrets.env`. `scripts/setup.sh`

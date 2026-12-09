@@ -1,0 +1,7 @@
+# ssh-alias   slots   remote base dir (absolute, or relative to the remote home)
+# local is this machine: no ssh and no base dir; its slots split 16 threads and
+# the 10G of exp.slice four ways (4 threads, 2.5G each).
+local         4       -
+rslot-m1      3       rslot
+rslot-nb      1       rslot
+rslot-tp      1       /data/rslot

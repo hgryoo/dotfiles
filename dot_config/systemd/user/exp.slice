@@ -1,0 +1,10 @@
+# Heavy jobs started through ~/.local/bin/memcap share this cap.
+# Baseline RAM use is ~16G of 31G; 10G more stays under the ~85% line
+# where systemd-oomd and earlyoom start killing whole terminal scopes.
+# Change at runtime: systemctl --user set-property exp.slice MemoryMax=12G
+[Unit]
+Description=Memory-capped heavy jobs (memcap)
+
+[Slice]
+MemoryMax=10G
+MemorySwapMax=2G

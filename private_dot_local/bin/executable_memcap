@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# memcap: run a heavy job in its own scope under exp.slice.
+# exp.slice caps all such jobs together (see ~/.config/systemd/user/exp.slice),
+# so the kernel kills inside the slice before system RAM reaches the line where
+# systemd-oomd kills the herdr scope that hosts every agent.
+#   memcap <command> [args...]
+set -euo pipefail
+[ "${1:-}" = "--" ] && shift
+[ $# -gt 0 ] || { echo "usage: memcap <command> [args...]" >&2; exit 2; }
+# Inside a local rslot lease (lslot) the job already runs in the lease's scope
+# under exp.slice; a scope of its own would outlive the lease.
+[ -n "${RSLOT_SCOPE:-}" ] && exec "$@"
+exec systemd-run --user --scope --quiet --collect --slice=exp.slice -- "$@"

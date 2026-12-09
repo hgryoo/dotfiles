@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# rslot — lease slots on a test host, so the herdr agents on this machine
+# share this machine and the remote hosts without overloading them.
+#
+# Usage:
+#   rslot run -H ALIAS [-n N|all] [-t SECS] -- CMD [ARGS...]
+#       Wait until N slots of host ALIAS are free, then run CMD here with:
+#         RSLOT_HOST   the host alias (on a remote host, its ssh alias)
+#         RSLOT_SLOTS  the slot numbers held, space separated
+#         RSLOT_JOBS   the host's cpus x N / its slot count: use it for make -j
+#         RSLOT_SCOPE  local only: the lease's scope; memcap runs in it as is
+#         RSLOT_DIR    remote host only: absolute work dir of the first slot held
+#         RSLOT_DIRS   remote host only: the work dirs of every slot held
+#       -H ALIAS  local    (this machine: 16 threads, 4 slots, under exp.slice),
+#                 rslot-nb (Ubuntu 26.04, runs builds made here),
+#                 rslot-m1 (Rocky Linux 8.10, glibc 2.28, needs a Rocky 8 build) or
+#                 rslot-tp (Ubuntu 24.04, glibc 2.39, build on the host)
+#       -n N|all  slots to hold, 1 by default. A performance measurement holds
+#                 all of them; a build or a functional test holds 1.
+#       -t SECS   give up after SECS seconds without the slots (exit 75)
+#       On local, CMD runs in its own scope under exp.slice (as memcap does)
+#       and the processes in it hold the slots, so the slots stay held while
+#       any of them runs. When CMD ends, or rslot exits on a signal, the scope
+#       is stopped: every process CMD left behind, servers included, is killed.
+#       On a remote host, every process whose executable or working directory
+#       is under a held slot's dir is killed. Then the slots are released.
+#       A remote host that is unreachable, or a local machine without a systemd
+#       user manager, exits 75 or 69 at once.
+#       Waiters on a host get its slots in the order they started waiting:
+#       while the first waiter waits for N slots, the ones behind it wait too.
+#   rslot status
+#       Show each slot and who holds it, then the waiters in queue order.
+#       A local slot whose holder is gone stays held by the processes left in
+#       its scope; `systemctl --user stop <scope>` frees it.
+#
+# Hosts and slot counts: ~/.config/rslot/hosts. Leases: ~/.local/state/rslot.
+set -euo pipefail
+LC_COLLATE=C   # tickets sort by name, which is the time they were taken
+
+CONF=${RSLOT_CONF:-$HOME/.config/rslot/hosts}
+STATE=${RSLOT_STATE:-$HOME/.local/state/rslot}
+QDIR=$STATE/queue
+mkdir -p "$STATE"
+
+usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# One "alias index base" line per slot.
+slots() {
+  grep -vE '^[[:space:]]*(#|$)' "$CONF" | while read -r alias n base; do
+    for ((i = 1; i <= n; i++)); do echo "$alias $i $base"; done
+  done
+}
+
+# The slot count and base dir of host $1, or nothing if the host is not in CONF.
+host_conf() {
+  grep -vE '^[[:space:]]*(#|$)' "$CONF" | awk -v a="$1" '$1 == a { print $2, $3; exit }'
+}
+
+# The start time of process $1 (field 22 of /proc/PID/stat), empty if it is gone.
+# With the pid it names one process, even after the pid is reused.
+pstart() { { sed 's/.*) //' "/proc/$1/stat" | cut -d' ' -f20; } 2>/dev/null || true; }
+
+# Kill the processes left on the host whose executable or working directory
+# is under the dir. The cwd catches scripts, whose executable is the shell.
+reap() {
+  ssh -n -o BatchMode=yes "$1" "D='$2'"'
+    for p in /proc/[0-9]*; do
+      for f in exe cwd; do
+        t=$(readlink "$p/$f" 2>/dev/null) || continue
+        case "$t/" in "$D"/*) kill -9 "${p#/proc/}" 2>/dev/null; break ;; esac
+      done
+    done' || true
+}
+
+# A waiter holds a ticket, $QDIR/<alias>/<start ns>.<pid>, until it gets its
+# slots. Its second line is start=<the waiter's start time>.
+ticket_live() {
+  local pid=${1##*.} want
+  want=$(sed -n 's/^start=//p' "$1" 2>/dev/null)
+  if [ -n "$want" ]; then
+    [ "$(pstart "$pid")" = "$want" ]
+  else
+    { tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null | grep -qE 'rslot[^ ]* run'
+  fi
+}
+
+# True when no live ticket on host $1 is older than ticket $2. Tickets left by
+# waiters that were killed are removed on the way.
+first_in_queue() {
+  local t
+  for t in "$QDIR/$1"/*; do
+    [ -e "$t" ] || continue
+    [ "$t" = "$2" ] && return 0
+    ticket_live "$t" && return 1
+    rm -f "$t"
+  done
+  return 0
+}
+
+cmd_status() {
+  local alias i base lock fd q t n line pid st
+  while read -r alias i base; do
+    lock="$STATE/$alias.$i.lock"
+    touch "$lock"
+    exec {fd}<"$lock"
+    if flock -n "$fd"; then
+      printf '%-10s s%-2s free\n' "$alias" "$i"
+    else
+      line=$(head -1 "$lock")
+      pid=$(sed -n 's/^pid=\([0-9]*\).*/\1/p' <<< "$line")
+      st=$(sed -n 's/.* start=\([0-9]*\).*/\1/p' <<< "$line")
+      if [ -n "$pid" ] && [ -n "$st" ] && [ "$(pstart "$pid")" != "$st" ]; then
+        line="(holder gone; its scope holds the slot) $line"
+      fi
+      printf '%-10s s%-2s %s\n' "$alias" "$i" "$line"
+    fi
+    exec {fd}<&-
+  done < <(slots)
+  for q in "$QDIR"/*/; do
+    [ -d "$q" ] || continue
+    n=0
+    for t in "$q"*; do
+      [ -e "$t" ] && ticket_live "$t" || continue
+      n=$((n + 1))
+      printf '%-10s q%-2s %s\n' "$(basename "$q")" "$n" "$(head -1 "$t")"
+    done
+  done
+}
+
+# The lock fds of the held slots.
+FDS=()
+close_fds() { local f; for f in "${FDS[@]}"; do eval "exec $f>&-"; done; }
+release() { close_fds; FDS=(); }
+
+# Take $2 free slots of host $1, all or none. Sets FDS and HELD.
+HELD=()
+take() {
+  local alias i base lock fd
+  FDS=() HELD=()
+  while read -r alias i base; do
+    [ "$alias" = "$1" ] || continue
+    lock="$STATE/$alias.$i.lock"
+    exec {fd}>>"$lock"
+    if flock -n "$fd"; then
+      FDS+=("$fd") HELD+=("$i")
+      [ "${#HELD[@]}" -ge "$2" ] && return 0
+    else
+      exec {fd}>&-
+    fi
+  done < <(slots)
+  release
+  HELD=()
+  return 1
+}
+
+# Run on every exit of cmd_run, signals included: drop the ticket, and once
+# the lease has started, kill what it left and clear the lock lines.
+TICKET="" LEASE="" WANT=""
+cleanup() {
+  [ -n "$TICKET" ] && rm -f "$TICKET"
+  [ -n "$LEASE" ] || return 0
+  LEASE=""
+  if [ "$WANT" = local ]; then
+    (close_fds; systemctl --user stop "$RSLOT_SCOPE" 2>/dev/null || true)
+  else
+    [ -n "${CPID:-}" ] && kill "$CPID" 2>/dev/null
+    local d
+    for d in $RSLOT_DIRS; do (close_fds; reap "$RSLOT_HOST" "$d"); done
+  fi
+  local i
+  for i in "${HELD[@]}"; do : > "$STATE/$WANT.$i.lock"; done
+}
+
+cmd_run() {
+  local limit=0 n=1
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -H|-n|-t) [ $# -ge 2 ] || { usage >&2; exit 2; } ;;&
+      -H) WANT="$2"; shift 2 ;;
+      -n) n="$2"; shift 2 ;;
+      -t) limit="$2"; shift 2 ;;
+      --) shift; break ;;
+      *) usage >&2; exit 2 ;;
+    esac
+  done
+  [ $# -gt 0 ] && [ -n "$WANT" ] || { usage >&2; exit 2; }
+  [[ "$limit" =~ ^[0-9]+$ ]] || { echo "rslot: -t takes seconds" >&2; exit 2; }
+
+  local hc count base
+  hc=$(host_conf "$WANT")
+  [ -n "$hc" ] || { echo "rslot: $WANT is not in $CONF" >&2; exit 2; }
+  read -r count base <<< "$hc"
+  [ "$n" = all ] && n=$count
+  if ! [[ "$n" =~ ^[0-9]+$ ]] || [ "$n" -lt 1 ] || [ "$n" -gt "$count" ]; then
+    echo "rslot: -n takes 1 to $count or all for $WANT" >&2
+    exit 2
+  fi
+  if [ "$WANT" = local ] && ! systemctl --user show-environment > /dev/null 2>&1; then
+    echo "rslot: no systemd user manager here (XDG_RUNTIME_DIR unset?), so no scope for CMD" >&2
+    exit 69
+  fi
+
+  local start info="" dir rload rcpu i line
+  start=$(date +%s)
+  mkdir -p "$QDIR/$WANT"
+  trap cleanup EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 131' QUIT
+  trap 'exit 141' PIPE
+  trap 'exit 143' TERM
+  line="pid=$$ start=$(pstart $$) pane=${HERDR_PANE_ID:--} since=$(date +%H:%M:%S) n=$n cwd=$PWD cmd=$*"
+  TICKET="$QDIR/$WANT/$(date +%s%N).$$"
+  printf '%s\nstart=%s\n' "$line" "$(pstart $$)" > "$TICKET"
+  while :; do
+    if first_in_queue "$WANT" "$TICKET"; then
+      if [ "$WANT" = local ]; then
+        info="- $(cut -d' ' -f1 /proc/loadavg) $(nproc)"
+      elif ! info=$(timeout 15 ssh -n -o BatchMode=yes "$WANT" \
+                    "mkdir -p $(for ((i = 1; i <= count; i++)); do printf "'%s/s%d' " "$base" "$i"; done) &&
+                     cd '$base' && echo \$(pwd) \$(cut -d' ' -f1 /proc/loadavg) \$(nproc)" 2>/dev/null); then
+        echo "rslot: $WANT is not reachable" >&2
+        exit 75
+      fi
+      take "$WANT" "$n" && break
+    fi
+    if [ "$limit" -gt 0 ] && [ $(($(date +%s) - start)) -ge "$limit" ]; then
+      echo "rslot: no $n free slot(s) on $WANT within ${limit}s" >&2
+      exit 75
+    fi
+    if [ "$WANT" = local ]; then sleep 5; else sleep 20; fi
+  done
+  rm -f "$TICKET"
+  TICKET=""
+
+  read -r dir rload rcpu <<< "$info"
+  export RSLOT_HOST="$WANT" RSLOT_SLOTS="${HELD[*]}" RSLOT_JOBS=$(( rcpu * n / count > 0 ? rcpu * n / count : 1 ))
+  local unit="" dirs=()
+  if [ "$WANT" = local ]; then
+    unit="rslot-local-$$-$(date +%s)"
+    export RSLOT_SCOPE="$unit.scope"   # memcap inside the lease runs in this scope
+    line="$line scope=$RSLOT_SCOPE"
+  else
+    for i in "${HELD[@]}"; do dirs+=("$dir/s$i"); done
+    export RSLOT_DIR="${dirs[0]}" RSLOT_DIRS="${dirs[*]}"
+  fi
+  for i in "${HELD[@]}"; do echo "$line" > "$STATE/$WANT.$i.lock"; done
+  echo "rslot: $WANT s${RSLOT_SLOTS// /,s} (load $rload on $rcpu cpus, jobs $RSLOT_JOBS)" >&2
+  LEASE=1
+
+  # CMD starts in the background, so that a signal runs its trap during wait
+  # rather than after CMD ends; env gives CMD back the SIGINT and SIGQUIT that
+  # bash ignores in a background child, and the stdin a background child loses.
+  local rc=0
+  if [ "$WANT" = local ]; then
+    # the lock fds stay open in the scope: its processes hold the slots, so a
+    # lease whose rslot died keeps them until its scope is stopped
+    (exec env --default-signal=INT,QUIT systemd-run --user --scope --quiet --collect \
+       --slice=exp.slice -p TimeoutStopSec=30s --unit="$unit" -- "$@") <&0 &
+  else
+    # remotely the lease ends with the reap; nothing left here (an ssh master
+    # kept by ControlPersist) may keep a slot held
+    local d
+    for d in "${dirs[@]}"; do (close_fds; reap "$RSLOT_HOST" "$d"); done   # left by a holder that was killed
+    (close_fds; exec env --default-signal=INT,QUIT "$@") <&0 &
+  fi
+  CPID=$!
+  wait "$CPID" || rc=$?
+  CPID=""
+  cleanup
+  return "$rc"
+}
+
+case "${1:-}" in
+  run) shift; cmd_run "$@" ;;
+  status) cmd_status ;;
+  -h|--help|"") usage ;;
+  *) usage >&2; exit 2 ;;
+esac
